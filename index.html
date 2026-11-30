@@ -14569,13 +14569,50 @@ function qcHasTemplate(note) {
 function qcField(note, label) {
   const n = String(note || '');
   const m = n.match(label);
-  if (!m) return { raw: '', tid: '' };
+  if (!m) return { raw: '', tid: '', full: '' };
   let rest = n.slice(m.index + m[0].length).replace(/^\s*[:\-]?/, '');
   const nx = rest.search(QC_NEXT);
   if (nx >= 0) rest = rest.slice(0, nx);
   const raw = rest.replace(/\s+/g, ' ').trim();
   const tok = (raw.match(/^[^\s,;.]+/) || [''])[0].slice(0, 40);
-  return { raw: raw.slice(0, 80), tid: /\d/.test(tok) ? tok : '' };
+  return { raw: raw.slice(0, 80), tid: /\d/.test(tok) ? tok : '', full: raw.slice(0, 400) };
+}
+
+// The desk sometimes types the TID into the wrong line of the block - most
+// often Trading name on receipt, when there was no receipt and the TID came
+// off the pinpad. Those two lines are searched when TID on Receipt is empty.
+// An address is full of numbers, so a word counts only if it IS the
+// Sublocation, or is within two characters of it (a typo worth flagging);
+// a street number or a postcode is nowhere near an 8-digit TID.
+const QC_ALT = [
+  { re: /Trading\s*name\s*on\s*receipt/i, where: 'Trading name on receipt', tag: 'In trading name' },
+  { re: /Address\s*on\s*receipt/i,        where: 'Address on receipt',      tag: 'In address' },
+];
+function qcLcs(a, b) {
+  let prev = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [0];
+    for (let j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    prev = cur;
+  }
+  return prev[b.length];
+}
+function qcFindTid(note, sub) {
+  const want = qcBare(sub);
+  if (!want) return null;
+  const found = QC_ALT.map(f => ({ f, words: (qcField(note, f.re).full.match(/[A-Za-z0-9]*\d[A-Za-z0-9]*/g) || []).map(w => w.slice(0, 40)) }));
+  for (const { f, words } of found) {
+    const w = words.find(x => qcSame(x, sub));
+    if (w) return { tok: w, exact: true, where: f.where, tag: f.tag };
+  }
+  for (const { f, words } of found) {
+    const w = words.find(x => {
+      const b = qcBare(x);
+      return b.length >= Math.max(6, want.length - 2) && want.length + b.length - 2 * qcLcs(want, b) <= 2;
+    });
+    if (w) return { tok: w, exact: false, where: f.where, tag: f.tag };
+  }
+  return null;
 }
 
 function qcKey(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
@@ -14730,7 +14767,14 @@ function qcRun() {
       (qcSame(row.want, row.got) ? out.ok : out.bad).push(row);
       return;
     }
-    // No TID: fall back to the MID. A receipt MID of nothing but zeros is how
+    // No TID where it belongs: look for it on the other two receipt lines.
+    const alt = qcFindTid(note, row.sub);
+    if (alt) {
+      Object.assign(row, { tid: alt.tok, got: alt.tok, where: alt.where, whereTag: alt.tag });
+      (alt.exact ? out.ok : out.bad).push(row);
+      return;
+    }
+    // Still no TID: fall back to the MID. A receipt MID of nothing but zeros is how
     // the desk writes "not printed", so it counts as blank, not as a MID.
     const mid = qcField(note, QC_RMID).tid;
     const midOk = mid && !/^0+$/.test(qcKey(mid));
@@ -14810,6 +14854,7 @@ function qcRender() {
           <span class="qc-lbl">${mid ? 'MID on receipt' : 'TID on receipt'}</span><code class="qc-v ${kind}">${rcpt}</code>
         </div>
         ${mid ? `<div class="qc-note"><i class="ti ti-info-circle"></i>No TID on the receipt, so its MID was checked instead</div>` : ''}
+        ${r.where ? `<div class="qc-note"><i class="ti ti-info-circle"></i>TID on Receipt was empty — this was found in ${esc(r.where)}</div>` : ''}
         ${r.noMid ? `<div class="qc-note"><i class="ti ti-info-circle"></i>${esc(r.noMid)}</div>` : ''}
         ${meta(r) ? `<div class="qc-meta">${meta(r)}</div>` : ''}
       </div>
@@ -14833,7 +14878,8 @@ function qcRender() {
   const okRows = o.ok.map(r => `<div class="qc-okrow">
       <span class="qc-okj">${r.job ? `<a href="${escAttr(buildHelpdeskUrl(r.job))}" target="_blank" rel="noopener">${esc(r.job)}</a>` : '\u2014'}</span>
       <span class="qc-okl" title="${escAttr(r.loc)}">${esc(r.loc)}</span>
-      <code>${r.basis === 'MID' ? '<span class="qc-mid" title="No TID on the receipt - its MID matched the Customer Location ID">MID</span>' : ''}${qcHasFva(r.want) !== qcHasFva(r.got)
+      <code>${r.basis === 'MID' ? '<span class="qc-mid" title="No TID on the receipt - its MID matched the Customer Location ID">MID</span>' : ''}${r.where
+        ? `<span class="qc-mid" title="TID on Receipt was empty - the TID was found in ${escAttr(r.where)}">${esc(r.whereTag)}</span>` : ''}${qcHasFva(r.want) !== qcHasFva(r.got)
         ? `<span class="qc-mid" title="Matched once the FVA prefix was set aside: ${escAttr(r.want)} against ${escAttr(r.got)}">FVA</span>` : ''}${esc(r.got)}</code></div>`).join('');
   const okSec = o.ok.length ? `<div class="al-vsec">
       <div class="al-vsec-hd qc-hd ok">
@@ -30831,6 +30877,11 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.63.0', type: 'feature', date: '30 Nov 2026', title: 'QC Check finds a TID on the wrong line', changes: [
+    'When <b>TID on Receipt</b> is empty, QC Check now looks through <b>Trading name on receipt</b> and <b>Address on receipt</b> for it — where it often lands when the TID came off the pinpad instead of a receipt',
+    'One that is the Sublocation goes into <b>Match</b>, tagged with where it was found. One within two characters of it goes into <b>Doesn\\u2019t match</b> as a likely typo. Street numbers, postcodes and anything else not close to the TID are ignored',
+    'Only if nothing turns up there does it fall back to the MID, as before',
+  ]},
   { ver: '4.62.1', type: 'patch', date: '26 Nov 2026', title: 'QC Check ignores the FVA prefix', changes: [
     'A Sublocation of <b>FVA26055400</b> against a receipt TID of <b>26055400</b> is now a <b>match</b>, tagged <b>FVA</b> in the list — the prefix is the system\\u2019s, not the terminal\\u2019s. It is set aside on either side',
     'When the digits do differ, the FVA is shown greyed out and only the real difference is marked and counted',
