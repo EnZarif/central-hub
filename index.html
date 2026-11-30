@@ -3586,6 +3586,7 @@
   .al-vrow-has { color:var(--coral-text); background:color-mix(in srgb, var(--coral-text) 15%, transparent); }
   .al-vrow.none .al-vrow-has { color:var(--amber-text); background:rgba(var(--amber-rgb,220,152,40),.15); }
   .al-vrow-want { color:var(--green-text); background:var(--green-bg); }
+  .al-vrow-want.al-vrow-unset { color:var(--coral-text); background:var(--coral-bg); cursor:help; }
   /* What the zone calls for, and who there is already out today. The names
      are the suggestion: nothing here can reallocate a job, so the useful
      thing a click does is hand you the name. */
@@ -14219,6 +14220,7 @@ function alZoneAllocation(zone) {
 // mismatch against; and a technician who cannot be resolved is separated
 // from one who resolves to the wrong depot, since one needs reading and the
 // other needs reassigning.
+const AL_ZONE_UNSET = /^zone\s*not\s*set$/i;
 function alVerdict(tech, zone) {
   const zi = alZoneAllocation(zone);
   const ti = alTechToAllocation(tech);
@@ -14230,6 +14232,15 @@ function alVerdict(tech, zone) {
     resolved: ti.alloc || '',
     how: ti.how
   });
+  // The helpdesk's own "ZONE NOT SET" is not a zone the sheet is missing -
+  // it is a job nobody zoned, so nothing can have allocated it correctly.
+  // Asked first, so an answer saved for it under "Zone unknown" in the past
+  // cannot turn it into a pass.
+  if (AL_ZONE_UNSET.test(z)) {
+    const o = out('mismatch', 'Zone not set on the job');
+    o.zoneUnset = true;
+    return o;
+  }
   if (!zi)                       return out('nozone',  'Zone "' + (z || '(blank)') + '" is not in the allocator');
   if (ti.how === 'blank')        return out('notech',  'Nobody is allocated to this job');
   if (ti.how === 'none')         return out('notech',  '"' + tech + '" is not a field technician');
@@ -15307,14 +15318,14 @@ function alValRun() {
     // about the same job. A job nobody is going to keeps its own verdict
     // from a job with the wrong name on it - one needs allocating at all,
     // the other needs reassigning.
-    const { verdict, why, zi, ti, okd } = alVerdict(tech, zone);
+    const { verdict, why, zi, ti, okd, zoneUnset } = alVerdict(tech, zone);
 
     const con = conCol ? String(row[conCol] || '').trim() : '';
     const o = { row, jobId, site, tech, zone, sched, model, con, conKnown: !!conCol, verdict, why,
              expected: zi ? zi.a1 : '', zoneName: zi ? zi.zone : '',
              zoneType: zi ? zi.rt : '', zoneN: zi ? zi.n : 0, state: zi ? zi.st : '',
              resolved: ti.alloc, how: ti.how, code: ti.code || '', person: ti.person || '',
-             okd: !!okd };
+             okd: !!okd, zoneUnset: !!zoneUnset };
     // Asked after the verdict, not instead of it: a correctly allocated job
     // can still be one nobody has a unit for, and the depot rules need the
     // depot the verdict just worked out.
@@ -15379,7 +15390,8 @@ function alValRun() {
   const chase = flagged.concat(needStock.filter(r => flagged.indexOf(r) < 0));
   excSync('validator', chase.map(r => {
     const bad = r.verdict === 'mismatch' || r.verdict === 'notech';
-    const head = r.verdict === 'notech' ? 'Nobody allocated'
+    const head = r.zoneUnset ? 'Zone not set'
+               : r.verdict === 'notech' ? 'Nobody allocated'
                : r.verdict === 'mismatch' ? 'Wrong technician'
                : 'Stock may be required';
     return {
@@ -15495,7 +15507,9 @@ function alValRun() {
         >${esc(r.tech || 'Unallocated')}</span>
       <i class="ti ti-arrow-right"></i>
       <span class="al-vrow-fix">
-        <span class="al-vrow-want">${esc(r.expected || '\u2014')}</span>
+        ${r.zoneUnset
+          ? `<span class="al-vrow-want al-vrow-unset" title="The job has no zone, so no depot can be checked against it. Set the zone in the helpdesk.">Set the zone</span>`
+          : `<span class="al-vrow-want">${esc(r.expected || '\u2014')}</span>`}
         ${(() => {
           // Who at that depot is already out in this file. On a job with
           // nobody on it this is the whole answer; on one with the wrong
@@ -15509,7 +15523,7 @@ function alValRun() {
               >${esc(t)}</button>`).join('')}</span>`;
         })()}
       </span>
-      <span class="al-vrow-act">${r.verdict === 'mismatch' && r.resolved && (r.zoneName || r.zone)
+      <span class="al-vrow-act">${r.verdict === 'mismatch' && !r.zoneUnset && r.resolved && (r.zoneName || r.zone)
         ? `<button class="al-ok-btn" onclick="alApproveZone(${escAttr(JSON.stringify(r.zoneName || r.zone))}, ${escAttr(JSON.stringify(r.resolved))})"
             title="${escAttr('Accept ' + r.resolved + ' for ' + (r.zoneName || r.zone)
               + '. Every job in that zone with one of their technicians will read as correct from now on, '
@@ -18854,7 +18868,9 @@ function stkRun() {
           <td><span class="stk-over">${esc(stkSpan(now - h.due))}</span></td>
           ${madeCol ? `<td>${h.ageDays === null ? '\u2014'
             : esc(h.ageDays + ' day' + (h.ageDays !== 1 ? 's' : ''))}</td>` : ''}
-          <td>${esc(h.loc || '\u2014')}${h.av && h.av.verdict === 'mismatch'
+          <td>${esc(h.loc || '\u2014')}${h.av && h.av.zoneUnset
+            ? ` <span class="stk-mis-want" title="The job has no zone set in the helpdesk">\u2014 zone not set</span>`
+            : h.av && h.av.verdict === 'mismatch'
             ? ` <span class="stk-mis-want" title="${escAttr('Zone ' + (h.zone || '(blank)')
                 + ' expects ' + h.av.expected)}">\u2014 zone expects ${esc(h.av.expected)}</span>` : ''}</td>
         </tr>`).join('')}</tbody></table></div>` : ''}
@@ -30877,6 +30893,11 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.63.1', type: 'patch', date: '30 Nov 2026', title: 'ZONE NOT SET is a wrong allocation', changes: [
+    'A job whose zone reads <b>ZONE NOT SET</b> is now flagged in the Allocation Validator as a <b>mismatch</b>, instead of sitting under Zone unknown waiting to be taught a depot. Nobody zoned it, so nothing can have allocated it correctly',
+    'Its row says <b>Set the zone</b> where the depot would be, and there is no <b>Fine</b> button on it — accepting a depot for “ZONE NOT SET” would have passed every unzoned job after it',
+    'It counts toward the mismatch rate, goes onto the Chase List as <b>Zone not set</b>, and Stock Checks says “zone not set” beside it too',
+  ]},
   { ver: '4.63.0', type: 'feature', date: '30 Nov 2026', title: 'QC Check finds a TID on the wrong line', changes: [
     'When <b>TID on Receipt</b> is empty, QC Check now looks through <b>Trading name on receipt</b> and <b>Address on receipt</b> for it — where it often lands when the TID came off the pinpad instead of a receipt',
     'One that is the Sublocation goes into <b>Match</b>, tagged with where it was found. One within two characters of it goes into <b>Doesn\\u2019t match</b> as a likely typo. Street numbers, postcodes and anything else not close to the TID are ignored',
