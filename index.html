@@ -3461,6 +3461,41 @@
   .al-tcopy.done { color:var(--green-text) !important; background:var(--green-bg); }
   .al-tdepot.partner .al-tdepot-c { color:var(--purple-text); background:var(--purple-bg); }
   .al-tdepot.none .al-tdepot-c { color:var(--text-3); background:var(--surface2); }
+  /* Not attended today: the morning's plan, still open in the afternoon file.
+     Amber - a finding, but a chase rather than a fix. */
+  .al-vgrp.al-un { margin-top:12px; border-color:color-mix(in srgb, var(--amber-text) 42%, var(--border)); }
+  .al-un-note { padding:0 15px 11px 54px; margin-top:-4px; font-size:11.5px; color:var(--text-3); background:var(--surface2); }
+  .al-un-wrap { padding:13px 15px 15px; border-top:0.5px solid var(--border); }
+  .al-un-list { border:0.5px solid var(--border); border-radius:11px; overflow:hidden; background:var(--surface);
+    box-shadow:0 14px 32px -20px rgba(0,0,0,.9); }
+  .al-un-grp { border-left:2.5px solid var(--teal-text); }
+  .al-un-grp + .al-un-grp { border-top:0.5px solid var(--border-md); }
+  .al-un-grp.partner { border-left-color:var(--purple-text); }
+  .al-un-grp.none { border-left-color:var(--text-3); }
+  .al-un-ghd { display:flex; align-items:center; gap:9px; padding:9px 12px 8px 14px; background:var(--surface2); }
+  .al-un-gn { min-width:0; font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .al-un-grp.partner .al-un-gn { color:var(--purple-text); }
+  .al-un-grp.none .al-un-gn { color:var(--text-3); }
+  .al-un-gc { flex-shrink:0; font-size:10px; font-weight:700; color:var(--teal-text); background:var(--teal-bg);
+    border-radius:5px; padding:3px 7px; }
+  .al-un-grp.partner .al-un-gc { color:var(--purple-text); background:var(--purple-bg); }
+  .al-un-grp.none .al-un-gc { color:var(--text-3); background:var(--surface); }
+  .al-un-ghd .al-tcopy { margin-left:auto; }
+  .al-un-grp:hover .al-tcopy { color:var(--text-2); }
+  .al-un-row { display:grid; grid-template-columns:74px minmax(0,1fr) auto; align-items:center; gap:4px 12px;
+    padding:7px 14px; font-size:12px; color:var(--text-2); text-decoration:none;
+    border-top:0.5px solid var(--border); transition:background .13s, color .13s; }
+  a.al-un-row:hover { background:var(--teal-bg); color:var(--teal-text); }
+  .al-un-id { font-weight:600; font-variant-numeric:tabular-nums; color:var(--text); }
+  a.al-un-row:hover .al-un-id { color:inherit; }
+  .al-un-site { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .al-vbanner-un { color:var(--amber-text); font-weight:600; }
+  @media (max-width: 560px) {
+    .al-un-note { padding-left:15px; }
+    .al-un-wrap { padding:10px; }
+    .al-un-row { grid-template-columns:64px minmax(0,1fr); }
+    .al-un-row .al-tjob-t { grid-column:2; justify-self:start; margin-left:0; }
+  }
   /* ---- Inbox: files that arrived by email --------------------------------
      Shared by the Allocation Validator and Stock Checks. Stays hidden until
      a file is actually waiting, so a page nobody has wired up to email looks
@@ -14261,6 +14296,8 @@ function alVerdict(tech, zone) {
 async function alValLoad(file) {
   alValHost = null;              // this page's uploader means this page
   if (!file) return;
+  // When it arrived, for Not attended today: the inbox stamp, else now.
+  alValAt = alValAtNext || new Date(); alValAtNext = null;
   alValOut = null;
   alValToday = [];
   alValOpenGroup = new Set();
@@ -15339,6 +15376,10 @@ function alValRun() {
   // Only ever today's, and only when a date column says which day a job is on.
   const _today = ymd(new Date());
   alValToday = dateCol ? results.filter(r => r.sched === _today) : [];
+  const un = alUnTrack(results, dateCol, idCol);
+  alValUn = un;
+  const unBit = un && un.list.length
+    ? ` <b class="al-vbanner-un">${un.list.length.toLocaleString()} of today\u2019s job${un.list.length !== 1 ? 's' : ''} not attended by ${alUnTime(un.at)}.</b>` : '';
 
   const n = k => results.filter(r => r.verdict === k).length;
   const mismatch = results.filter(r => r.verdict === 'mismatch');
@@ -15734,7 +15775,7 @@ function alValRun() {
         <span>${[
           mismatch.length ? `${mismatch.length.toLocaleString()} ${mismatch.length !== 1 ? 'are' : 'is'} with a technician the zone does not call for` : '',
           notech.length ? `${notech.length.toLocaleString()} ${notech.length !== 1 ? 'have' : 'has'} nobody allocated` : ''
-        ].filter(Boolean).join(' \u00b7 ')}. Every one is listed below.${needStock.length && !stockHosted
+        ].filter(Boolean).join(' \u00b7 ')}. Every one is listed below.${unBit}${needStock.length && !stockHosted
           ? ` ${needStock.length.toLocaleString()} job${needStock.length !== 1 ? 's' : ''} in this file
              also need${needStock.length !== 1 ? '' : 's'} a stock check.` : ''}</span>
       </span>
@@ -15745,14 +15786,14 @@ function alValRun() {
         <strong>Allocations agree \u2014 ${needStock.length.toLocaleString()} to check for stock</strong>
         <span>Every row that could be judged has the technician its zone calls for, but
           ${needStock.length.toLocaleString()} ${needStock.length !== 1 ? 'trip' : 'trips'} one of
-          your stock rules. Listed below, with the rule it tripped.</span>
+          your stock rules. Listed below, with the rule it tripped.${unBit}</span>
       </span>
       <span class="al-vbanner-n">${results.length.toLocaleString()} rows checked</span>
     </div>` : `<div class="al-vbanner ok">
       <i class="ti ti-circle-check"></i>
       <span class="al-vbanner-t">
-        <strong>Nothing to action</strong>
-        <span>Every row that could be judged has the technician its zone calls for.</span>
+        <strong>${unBit ? 'Allocations agree' : 'Nothing to action'}</strong>
+        <span>Every row that could be judged has the technician its zone calls for.${unBit}</span>
       </span>
       <span class="al-vbanner-n">${results.length.toLocaleString()} rows checked</span>
     </div>`}
@@ -15784,6 +15825,8 @@ function alValRun() {
           title="Download all ${results.length.toLocaleString()} rows as a spreadsheet">
           <i class="ti ti-download"></i> ${results.length.toLocaleString()} rows
         </button></div></div>`}
+
+    ${alUnSection(un)}
 
     ${needStock.length && !stockHosted ? (() => {
       const open = !alValShutSec.has('stock');
@@ -15864,7 +15907,7 @@ function alValRun() {
 
   // Kept against this block's id, so its own buttons can find it again after
   // the other page has drawn over the globals.
-  _alValCtx[out.id] = { out: results, today: alValToday, name: alValSrcName() };
+  _alValCtx[out.id] = { out: results, today: alValToday, un, name: alValSrcName() };
 
   // ...and if Stock Checks is hosting, hand it the list for its own section.
   if (stockHosted) stkDrawStock(needStock.length, stockKinds, stockBody);
@@ -15918,6 +15961,145 @@ function alValTaughtBlock() {
 // allocation a technician name resolves to, not the name itself, so the four
 // people who sign "SYD" land under Amtek Sydney together.
 let alValToday = [];
+
+// ---- Not attended today --------------------------------------------------
+// Two exports a day: one about 9 AM, one about 4 PM. The morning one is the
+// day's plan, so its "scheduled today" jobs are kept. The afternoon one has
+// no completed jobs in it, so a job from that plan still in it AND still
+// dated today was not attended. One now dated another day was rescheduled
+// and is left out; one that has gone from the file was done.
+//
+// Morning or afternoon is when the file arrived (the inbox stamp), or when
+// it was loaded for a file picked by hand - not the time it is looked at.
+const AL_UN_KEY = 'zarif_al_unattended';
+const AL_UN_AM_BEFORE = 12;   // arrived before noon: the morning file
+const AL_UN_PM_FROM = 15;     // arrived from 3 PM: the afternoon file
+let alValAt = null, stkAt = null, alValAtNext = null, alValUn = null;
+
+function alValSrcAt() {
+  const d = alValHost ? (alValHost.at ? alValHost.at() : null) : alValAt;
+  return d instanceof Date && !isNaN(d) ? d : new Date();
+}
+function alUnTime(d) {
+  return d.toLocaleTimeString('en-AU', { hour:'numeric', minute:'2-digit' }).toLowerCase().replace(' ', '');
+}
+
+// Records the morning plan, or holds the afternoon file against it. Returns
+// null unless this is today's afternoon file.
+function alUnTrack(results, dateCol, idCol) {
+  if (!dateCol || !idCol) return null;
+  const at = alValSrcAt();
+  const today = ymd(new Date());
+  if (ymd(at) !== today) return null;
+  let rec = dbGet(AL_UN_KEY);
+  if (!rec || rec.date !== today) rec = { date: today, am: null };
+  const h = at.getHours();
+  if (h < AL_UN_AM_BEFORE) {
+    // Added to, never replaced: a second morning file cannot have more jobs
+    // done than the first, only more booked.
+    const jobs = Object.assign({}, rec.am ? rec.am.jobs : {});
+    let added = 0;
+    results.forEach(r => {
+      if (r.sched === today && r.jobId && !jobs[r.jobId]) { jobs[r.jobId] = 1; added++; }
+    });
+    if (added || !rec.am) dbSet(AL_UN_KEY, { date: today, am: { at: at.toISOString(), name: alValSrcName(), jobs } });
+    return null;
+  }
+  if (h < AL_UN_PM_FROM) return null;
+  if (!rec.am) return { list: [], rescheduled: 0, done: 0, total: 0, am: null, at };
+  const byId = new Map();
+  results.forEach(r => { if (r.jobId && !byId.has(r.jobId)) byId.set(r.jobId, r); });
+  const list = [];
+  let rescheduled = 0, done = 0;
+  Object.keys(rec.am.jobs).forEach(id => {
+    const r = byId.get(id);
+    if (!r) done++;
+    else if (r.sched === today) list.push(r);
+    else rescheduled++;
+  });
+  return { list, rescheduled, done, total: Object.keys(rec.am.jobs).length, am: rec.am, at };
+}
+
+function alUnCopyTitle() {
+  const d = alValTodayLongDate();
+  return { head: 'Not attended \u2014 ' + d, one: 'not attended, ' + d };
+}
+
+// One list, a block per depot: worked one depot at a time like the call
+// list, but read straight down rather than across.
+function alUnSection(un) {
+  if (!un) return '';
+  const open = !alValShutSec.has('unatt');
+  const groups = alValTodayGroups(un.list);
+  const note = !un.am
+    ? 'No morning file was loaded today, so there is nothing to hold this one against'
+    : `${un.list.length} of the ${un.total} job${un.total !== 1 ? 's' : ''} scheduled today in the ${alUnTime(new Date(un.am.at))} file
+       ${un.list.length !== 1 ? 'are' : 'is'} still open in the ${alUnTime(un.at)} file`
+      + (groups.length ? ` \u00b7 ${groups.length} depot${groups.length !== 1 ? 's' : ''}` : '')
+      + (un.rescheduled ? ` \u00b7 ${un.rescheduled} rescheduled, left out` : '');
+  const body = !un.list.length
+    ? `<div class="pa-note" style="margin:0;"><i class="ti ti-circle-check"></i> Every job scheduled today in the morning file has been attended or rescheduled.</div>`
+    : `<div class="al-un-list">${groups.map((g, gi) => {
+        const cls = g.unplaced ? ' none' : (alOwner(g.depot).key === 'partner' ? ' partner' : '');
+        return `<div class="al-un-grp${cls}">
+          <div class="al-un-ghd">
+            <span class="al-un-gn">${esc(g.depot)}</span>
+            <span class="al-un-gc">${g.jobs.length.toLocaleString()}</span>
+            <button class="al-tcopy" onclick="alUnCopyDepot(${gi}, this)"
+              title="Copy the ${g.jobs.length} job${g.jobs.length !== 1 ? 's' : ''} for ${escAttr(g.depot)}"
+              aria-label="Copy the jobs for ${escAttr(g.depot)}"><i class="ti ti-copy"></i></button>
+          </div>
+          ${g.jobs.map(j => {
+            const site = j.site || j.zoneName || j.zone || '(no site)';
+            const inner = `<span class="al-un-id">${esc(j.jobId)}</span><span class="al-un-site" title="${escAttr(site)}">${esc(site)}</span>${alValTechTag(j, g.depot)}`;
+            return `<a class="al-un-row" href="${escAttr(buildHelpdeskUrl(j.jobId))}" target="_blank" rel="noopener">${inner}</a>`;
+          }).join('')}
+        </div>`;
+      }).join('')}</div>`;
+  return `<div class="al-vgrp al-un${open ? ' open' : ''}">
+    <div class="al-today-hd">
+      <button class="al-vgrp-toggle" onclick="alValToggleSec('unatt')" aria-expanded="${open}">
+        <i class="ti ti-chevron-right al-vgrp-chev${open ? ' open' : ''}"></i>
+        <i class="ti ti-clock-exclamation al-vgrp-ico unknown"></i>
+        <span class="al-vgrp-l">Not attended today</span>
+        <span class="al-vgrp-n unknown">${un.list.length.toLocaleString()}</span>
+      </button>
+      ${un.list.length ? `<span class="al-today-btns">
+        <button class="generate-btn al-val-dl" onclick="alUnCopy(this)">
+          <i class="ti ti-copy" style="font-size:15px;"></i> Copy all
+        </button>
+      </span>` : ''}
+    </div>
+    <div class="al-un-note">${note}</div>
+    ${open && un.am ? `<div class="al-un-wrap">${body}</div>` : ''}
+  </div>`;
+}
+
+function alUnCopy(btn) {
+  const list = (alValCtxOf(btn).un || {}).list || [];
+  if (!list.length) return;
+  alValCopyGroups(alValTodayGroups(list), () => {
+    if (btn) {
+      const o = btn.innerHTML;
+      btn.innerHTML = '<i class="ti ti-check" style="font-size:15px;"></i> Copied';
+      setTimeout(() => { btn.innerHTML = o; }, 2000);
+    }
+    showToast('<i class="ti ti-check"></i> Not-attended list copied \u2014 the links come with it', 2800);
+  }, alUnCopyTitle());
+}
+
+function alUnCopyDepot(i, btn) {
+  const g = alValTodayGroups((alValCtxOf(btn).un || {}).list || [])[i];
+  if (!g) return;
+  alValCopyGroups([g], () => {
+    if (btn) {
+      btn.classList.add('done');
+      btn.innerHTML = '<i class="ti ti-check"></i>';
+      setTimeout(() => { btn.classList.remove('done'); btn.innerHTML = '<i class="ti ti-copy"></i>'; }, 1800);
+    }
+    showToast(`<i class="ti ti-check"></i> ${esc(g.depot)} \u2014 ${g.jobs.length} not attended, copied`, 2600);
+  }, alUnCopyTitle());
+}
 
 function alValDepotOf(r) {
   if (r.resolved) return r.resolved;
@@ -15973,32 +16155,34 @@ function alValTodayLongDate() {
 // Rich HTML for the clipboard and for the saved file both: the whole point of
 // the list is that the links survive the paste. Takes whichever groups it is
 // given, so one depot copies by the same path as all of them.
-function alValTodayHtml(groups) {
+function alValTodayHtml(groups, t) {
   const one = groups.length === 1;
+  t = t || { head: 'Jobs scheduled for ' + alValTodayLongDate(), one: alValTodayLongDate() };
   return `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.7">
-    ${one ? '' : `<p><b>Jobs scheduled for ${esc(alValTodayLongDate())}</b></p>`}
+    ${one ? '' : `<p><b>${esc(t.head)}</b></p>`}
     ${groups.map(g => `<p><b>${esc(g.depot)}</b>${one
-        ? ` \u2014 ${esc(alValTodayLongDate())}` : ''} (${g.jobs.length})<br>
+        ? ` \u2014 ${esc(t.one)}` : ''} (${g.jobs.length})<br>
       ${g.jobs.map(j => j.jobId
         ? `<a href="${escAttr(buildHelpdeskUrl(j.jobId))}">${esc(alValCallLabel(j))}</a>`
         : esc(alValCallLabel(j))).join('<br>')}</p>`).join('')}
   </div>`;
 }
 
-function alValTodayText(groups) {
+function alValTodayText(groups, t) {
   const one = groups.length === 1;
-  const head = one ? '' : `Jobs scheduled for ${alValTodayLongDate()}\n\n`;
+  t = t || { head: 'Jobs scheduled for ' + alValTodayLongDate(), one: alValTodayLongDate() };
+  const head = one ? '' : `${t.head}\n\n`;
   return head + groups.map(g =>
-    `${g.depot}${one ? ' \u2014 ' + alValTodayLongDate() : ''} (${g.jobs.length})\n` + g.jobs.map(j =>
+    `${g.depot}${one ? ' \u2014 ' + t.one : ''} (${g.jobs.length})\n` + g.jobs.map(j =>
       alValCallLabel(j) + (j.jobId ? '  ' + buildHelpdeskUrl(j.jobId) : '')).join('\n')
   ).join('\n\n') + '\n';
 }
 
 // Plain text goes alongside the HTML, not instead of it: somewhere that takes
 // no markup still gets the job numbers and the URLs.
-function alValCopyGroups(groups, onDone) {
+function alValCopyGroups(groups, onDone, t) {
   if (!groups.length) return;
-  const html = alValTodayHtml(groups), text = alValTodayText(groups);
+  const html = alValTodayHtml(groups, t), text = alValTodayText(groups, t);
   if (window.ClipboardItem) {
     const item = new ClipboardItem({
       'text/html': new Blob([html], { type:'text/html' }),
@@ -18186,6 +18370,7 @@ function stkSubLabel(P) {
 
 async function stkLoad(file) {
   if (!file) return;
+  stkAt = alValAtNext || new Date(); alValAtNext = null;
   stkOut = null; stkDone = false; stkOpenGroup = new Set();
   stkNoteHits = []; stkNoteMaybe = [];
   // A load that fails before the mapper renders must not leave the previous
@@ -18258,7 +18443,8 @@ const STK_AV_HOST = {
          con:'stk-c-con' },
   rows: () => stkRows,
   name: () => stkName,
-  ready: () => stkDone
+  ready: () => stkDone,
+  at: () => stkAt
 };
 
 function stkToggleStock() {
@@ -19289,6 +19475,7 @@ async function inboxLoad(page, ix) {
     const { data, error } = await _sb.storage.from(INBOX_BUCKET).download(f.path);
     if (error || !data) throw error || new Error('download failed');
     const file = new File([data], f.name, { type: data.type || 'text/csv' });
+    alValAtNext = f.at || null;
     if (page === 'stock') await stkLoad(file); else await alValLoad(file);
     // Carry it through to the answer. Both of these do nothing unless the
     // mapper resolved the columns they need, so a file that does not quite
@@ -30893,6 +31080,11 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.64.0', type: 'feature', date: '2 Dec 2026', title: 'Not attended today', changes: [
+    'The morning file (arrived before noon) now records the jobs <b>scheduled today</b>. Load the afternoon file (arrived from 3 PM) and every one of those still open and still dated today is listed under <b>Not attended today</b>, right below <b>Needs attention</b>',
+    'Jobs moved to another date are rescheduled and left out; jobs gone from the file were done',
+    'One list with a block per depot, each with its own copy button, plus <b>Copy all</b> — the copied list keeps the helpdesk links',
+  ]},
   { ver: '4.63.1', type: 'patch', date: '30 Nov 2026', title: 'ZONE NOT SET is a wrong allocation', changes: [
     'A job whose zone reads <b>ZONE NOT SET</b> is now flagged in the Allocation Validator as a <b>mismatch</b>, instead of sitting under Zone unknown waiting to be taught a depot. Nobody zoned it, so nothing can have allocated it correctly',
     'Its row says <b>Set the zone</b> where the depot would be, and there is no <b>Fine</b> button on it — accepting a depot for “ZONE NOT SET” would have passed every unzoned job after it',
