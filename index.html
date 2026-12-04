@@ -3490,6 +3490,26 @@
   a.al-un-row:hover .al-un-id { color:inherit; }
   .al-un-site { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .al-vbanner-un { color:var(--amber-text); font-weight:600; }
+  /* Booked date doesn't match: the note and Scheduled disagree. */
+  .al-vgrp.al-bk { margin-top:12px; border-color:color-mix(in srgb, var(--coral-text) 40%, var(--border)); }
+  .al-vgrp-ico.bk { color:var(--coral-text); }
+  .al-vgrp-n.bk { background:var(--coral-bg); color:var(--coral-text); }
+  .al-bk-row { grid-template-columns:74px minmax(0,1fr) auto minmax(110px,180px); }
+  .al-bk-dates { display:inline-flex; align-items:center; gap:7px; font-variant-numeric:tabular-nums; }
+  .al-bk-dates > .ti { font-size:12px; color:var(--text-3); }
+  .al-bk-v { display:inline-flex; align-items:baseline; gap:5px; padding:2px 7px; border-radius:5px;
+    font-size:11.5px; font-weight:600; color:var(--text); background:var(--surface2); white-space:nowrap; }
+  .al-bk-v em { font-style:normal; font-size:9.5px; font-weight:700; letter-spacing:.04em;
+    text-transform:uppercase; color:var(--text-3); }
+  .al-bk-v.bad { color:var(--coral-text); background:var(--coral-bg); }
+  .al-bk-v.bad em { color:inherit; opacity:.75; }
+  .al-bk-dep { min-width:0; font-size:11px; color:var(--text-3); text-align:right;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  a.al-bk-row:hover .al-bk-dep { color:inherit; }
+  @media (max-width: 760px) {
+    .al-bk-row { grid-template-columns:64px minmax(0,1fr); }
+    .al-bk-dates, .al-bk-dep { grid-column:2; justify-self:start; text-align:left; }
+  }
   @media (max-width: 560px) {
     .al-un-note { padding-left:15px; }
     .al-un-wrap { padding:10px; }
@@ -13882,7 +13902,7 @@ let alValRows = [], alValHeaders = [], alValName = '', alValOut = null;
 let alValHost = null;
 const AL_V_CTL = { tech:'al-v-tech', zone:'al-v-zone', id:'al-v-id',
                    site:'al-v-site', date:'al-v-date', model:'al-v-model',
-                   con:'al-v-con' };
+                   con:'al-v-con', notes:'al-v-notes' };
 function alValCtl(k) {
   return document.getElementById((alValHost ? alValHost.ctl : AL_V_CTL)[k] || '')?.value || '';
 }
@@ -15310,6 +15330,7 @@ function alValRenderMapper() {
      <div class="sv-col-row"><span class="sv-col-label">Scheduled date <span style="font-weight:400;color:var(--text-3)">(optional)</span></span>${sel('al-v-date', svAutoDetect(alValHeaders, ['Scheduled','Scheduled Date','Date','Due Date'], ['scheduled','date','due']))}</div>
      <div class="sv-col-row"><span class="sv-col-label">Model <span style="font-weight:400;color:var(--text-3)">(optional \u2014 for stock)</span></span>${sel('al-v-model', svAutoDetect(alValHeaders, ['Model','Model Name','Part','Part Type'], ['model','part','device']))}</div>
     <div class="sv-col-row"><span class="sv-col-label">Contract <span style="font-weight:400;color:var(--text-3)">(optional \u2014 for stock)</span></span>${sel('al-v-con', svAutoDetect(alValHeaders, ['Contract','Contract Name','Client','Account'], ['contract','client','account']))}</div>
+     <div class="sv-col-row"><span class="sv-col-label">Last updated notes <span style="font-weight:400;color:var(--text-3)">(optional \u2014 checks \u201cBooked for\u201d against Scheduled)</span></span>${sel('al-v-notes', svAutoDetect(alValHeaders, ['Last Updated Notes','Last Updated Note'], ['updated note']))}</div>
      </div>
      <div class="al-vcfg-go">
        <button class="generate-btn" onclick="alValValidate()">
@@ -15328,6 +15349,7 @@ function alValRun() {
   const dateCol = alValCtl('date');
   const modelCol = alValCtl('model');
   const conCol   = alValCtl('con');
+  const notesCol = alValCtl('notes');
   const srcRows = alValSrcRows();
   const out = alValOutEl();
   if (!out) return;
@@ -15370,6 +15392,9 @@ function alValRun() {
     // The reason it is listed under. Still a string, still truthy, so every
     // place that only wanted to know whether to show the chip is unchanged.
     o.stock = o.stockWhy.length ? o.stockWhy[0].label : '';
+    // The day the note says it was booked for, held against Scheduled.
+    o.booked = notesCol ? alBookedFor(row[notesCol]) : null;
+    o.bookBad = !!o.booked && !alBookedSame(o.booked, sched);
     return o;
   });
   alValOut = results;
@@ -15378,8 +15403,13 @@ function alValRun() {
   alValToday = dateCol ? results.filter(r => r.sched === _today) : [];
   const un = alUnTrack(results, dateCol, idCol);
   alValUn = un;
-  const unBit = un && un.list.length
-    ? ` <b class="al-vbanner-un">${un.list.length.toLocaleString()} of today\u2019s job${un.list.length !== 1 ? 's' : ''} not attended by ${alUnTime(un.at)}.</b>` : '';
+  const bookBad = results.filter(r => r.bookBad)
+    .sort((a, b) => String(a.sched).localeCompare(String(b.sched))
+      || String(a.jobId).localeCompare(String(b.jobId), undefined, { numeric: true }));
+  const bkBit = bookBad.length
+    ? ` <b class="al-vbanner-un">${bookBad.length.toLocaleString()} booked date${bookBad.length !== 1 ? 's' : ''} in the notes ${bookBad.length !== 1 ? 'don\u2019t' : 'doesn\u2019t'} match Scheduled.</b>` : '';
+  const unBit = (un && un.list.length
+    ? ` <b class="al-vbanner-un">${un.list.length.toLocaleString()} of today\u2019s job${un.list.length !== 1 ? 's' : ''} not attended by ${alUnTime(un.at)}.</b>` : '') + bkBit;
 
   const n = k => results.filter(r => r.verdict === k).length;
   const mismatch = results.filter(r => r.verdict === 'mismatch');
@@ -15828,6 +15858,8 @@ function alValRun() {
 
     ${alUnSection(un)}
 
+    ${alBookSection(bookBad)}
+
     ${needStock.length && !stockHosted ? (() => {
       const open = !alValShutSec.has('stock');
       return `<div class="al-vsec">
@@ -15907,7 +15939,7 @@ function alValRun() {
 
   // Kept against this block's id, so its own buttons can find it again after
   // the other page has drawn over the globals.
-  _alValCtx[out.id] = { out: results, today: alValToday, un, name: alValSrcName() };
+  _alValCtx[out.id] = { out: results, today: alValToday, un, bookBad, name: alValSrcName() };
 
   // ...and if Stock Checks is hosting, hand it the list for its own section.
   if (stockHosted) stkDrawStock(needStock.length, stockKinds, stockBody);
@@ -16018,6 +16050,109 @@ function alUnTrack(results, dateCol, idCol) {
     else rescheduled++;
   });
   return { list, rescheduled, done, total: Object.keys(rec.am.jobs).length, am: rec.am, at };
+}
+
+// ---- Booked for: the note against Scheduled ------------------------------
+// The desk writes "Booked for: 07/12" into the note when it books a job.
+// That and the Scheduled column are the same fact written twice, so when
+// they disagree one of them is wrong. Only that wording counts - a note
+// full of other dates ("Preferred Installation Date: 04/12/2026") is not a
+// booking. Day/month, with or without a year; also "Rebooked to the
+// 7/12/2026" and "book in for 2026-12-07". The last one in the note wins.
+const AL_BOOKED_RE = /(?<![a-z])(?:re-?)?book(?:ed|ing)?\s*(?:in\s*)?(?:for|to|on)\s*(?:the\s*)?[:\-]?\s*(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})(?:st|nd|rd|th)?\s*[\/.\-]\s*(\d{1,2})(?:\s*[\/.\-]\s*(\d{2,4}))?)(?![\d:])/gi;
+
+function alBookedFor(note) {
+  const t = String(note || '');
+  AL_BOOKED_RE.lastIndex = 0;
+  let m, last = null;
+  while ((m = AL_BOOKED_RE.exec(t))) last = m;
+  if (!last) return null;
+  let y, mo, d;
+  if (last[1]) { y = +last[1]; mo = +last[2]; d = +last[3]; }
+  else { d = +last[4]; mo = +last[5]; y = last[6] ? (+last[6] < 100 ? 2000 + +last[6] : +last[6]) : 0; }
+  if (!d || d > 31 || !mo || mo > 12) return null;
+  return { d, m: mo, y, txt: last[0].replace(/\s+/g, ' ').trim() };
+}
+
+// A note with no year matches on day and month alone.
+function alBookedSame(b, sched) {
+  if (!b || !sched) return false;
+  const [y, mo, d] = String(sched).split('-').map(Number);
+  return d === b.d && mo === b.m && (!b.y || b.y === y);
+}
+
+// "Mon 7/12" - the shape the note uses, with the day to make a slip of one
+// obvious at a glance.
+function alBookDay(d, m, y) {
+  const dt = new Date(y || new Date().getFullYear(), m - 1, d);
+  const wd = isNaN(dt) ? '' : dt.toLocaleDateString('en-AU', { weekday: 'short' }) + ' ';
+  return wd + d + '/' + m;
+}
+function alBookSchedDay(sched) {
+  if (!sched) return '';
+  const [y, mo, d] = String(sched).split('-').map(Number);
+  return alBookDay(d, mo, y);
+}
+function alBookNoteDay(r) {
+  const y = r.booked.y || (r.sched ? +String(r.sched).slice(0, 4) : 0);
+  return alBookDay(r.booked.d, r.booked.m, y);
+}
+
+function alBookSection(list) {
+  if (!list || !list.length) return '';
+  const open = !alValShutSec.has('booked');
+  return `<div class="al-vgrp al-bk${open ? ' open' : ''}">
+    <div class="al-today-hd">
+      <button class="al-vgrp-toggle" onclick="alValToggleSec('booked')" aria-expanded="${open}">
+        <i class="ti ti-chevron-right al-vgrp-chev${open ? ' open' : ''}"></i>
+        <i class="ti ti-calendar-x al-vgrp-ico bk"></i>
+        <span class="al-vgrp-l">Booked date doesn\u2019t match</span>
+        <span class="al-vgrp-n bk">${list.length.toLocaleString()}</span>
+      </button>
+      <span class="al-today-btns">
+        <button class="generate-btn al-val-dl" onclick="alBookCopy(this)">
+          <i class="ti ti-copy" style="font-size:15px;"></i> Copy list
+        </button>
+      </span>
+    </div>
+    <div class="al-un-note">The note says it was booked for one day and Scheduled says another \u2014 one of them needs changing</div>
+    ${open ? `<div class="al-un-wrap"><div class="al-un-list">${list.map(r => {
+      const site = r.site || r.zoneName || r.zone || '(no site)';
+      const inner = `<span class="al-un-id">${esc(r.jobId || '\u2014')}</span>
+        <span class="al-un-site" title="${escAttr(site)}">${esc(site)}</span>
+        <span class="al-bk-dates">
+          <span class="al-bk-v bad" title="${escAttr(r.booked.txt)}"><em>Note</em>${esc(alBookNoteDay(r))}</span>
+          <i class="ti ti-arrows-left-right"></i>
+          <span class="al-bk-v"><em>Scheduled</em>${r.sched ? esc(alBookSchedDay(r.sched)) : 'blank'}</span>
+        </span>
+        <span class="al-bk-dep">${esc(alValDepotOf(r))}</span>`;
+      return r.jobId
+        ? `<a class="al-un-row al-bk-row" href="${escAttr(buildHelpdeskUrl(r.jobId))}" target="_blank" rel="noopener">${inner}</a>`
+        : `<div class="al-un-row al-bk-row">${inner}</div>`;
+    }).join('')}</div></div>` : ''}
+  </div>`;
+}
+
+function alBookCopy(btn) {
+  const list = alValCtxOf(btn).bookBad || [];
+  if (!list.length) return;
+  const line = r => `Call ${r.jobId || '(no job number)'}: ${r.site || r.zoneName || r.zone || '(no site)'} \u2014 note says ${alBookNoteDay(r)}, scheduled ${r.sched ? alBookSchedDay(r.sched) : 'blank'}`;
+  const text = 'Booked date doesn\u2019t match Scheduled\n\n' + list.map(r =>
+    line(r) + (r.jobId ? '  ' + buildHelpdeskUrl(r.jobId) : '')).join('\n') + '\n';
+  const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.7"><p><b>Booked date doesn\u2019t match Scheduled</b></p><p>${
+    list.map(r => r.jobId ? `<a href="${escAttr(buildHelpdeskUrl(r.jobId))}">${esc(line(r))}</a>` : esc(line(r))).join('<br>')}</p></div>`;
+  const done = () => {
+    const o = btn.innerHTML;
+    btn.innerHTML = '<i class="ti ti-check" style="font-size:15px;"></i> Copied';
+    setTimeout(() => { btn.innerHTML = o; }, 2000);
+    showToast(`<i class="ti ti-check"></i> ${list.length} booked-date mismatch${list.length !== 1 ? 'es' : ''} copied`, 2600);
+  };
+  if (window.ClipboardItem) {
+    navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([text], { type: 'text/plain' })
+    })]).then(done, () => navigator.clipboard.writeText(text).then(done));
+  } else navigator.clipboard.writeText(text).then(done);
 }
 
 function alUnCopyTitle() {
@@ -31080,6 +31215,11 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.65.0', type: 'feature', date: '4 Dec 2026', title: 'Booked date checked against Scheduled', changes: [
+    'New optional column in the Allocation Validator: <b>Last updated notes</b>. Picked automatically when the file has it',
+    'A note that says <b>Booked for: 07/12</b> (also 7/12, 07/12/2026, \u201cRebooked to the 7/12/2026\u201d, \u201cbook in for 2026-12-07\u201d) is held against the <b>Scheduled</b> column, and every job where the two differ is listed under <b>Booked date doesn\u2019t match</b>, showing both days',
+    'Only that booking wording counts \u2014 other dates in the note are ignored. <b>Copy list</b> copies them with the helpdesk links',
+  ]},
   { ver: '4.64.0', type: 'feature', date: '2 Dec 2026', title: 'Not attended today', changes: [
     'The morning file (arrived before noon) now records the jobs <b>scheduled today</b>. Load the afternoon file (arrived from 3 PM) and every one of those still open and still dated today is listed under <b>Not attended today</b>, right below <b>Needs attention</b>',
     'Jobs moved to another date are rescheduled and left out; jobs gone from the file were done',
