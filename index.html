@@ -3506,6 +3506,54 @@
   .al-bk-dep { min-width:0; font-size:11px; color:var(--text-3); text-align:right;
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   a.al-bk-row:hover .al-bk-dep { color:inherit; }
+  /* ---- Allocation Validator: cards, then one tab at a time ---------------- */
+  .al-glance { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; margin:2px 0 14px; }
+  .al-gl { position:relative; display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:0;
+    padding:11px 13px 12px; text-align:left; font-family:inherit; color:var(--text); cursor:pointer;
+    background:var(--surface); border:0.5px solid var(--border); border-left:2.5px solid var(--c); border-radius:11px;
+    box-shadow:0 18px 34px -22px color-mix(in srgb, var(--c) 75%, #000);
+    transition:transform .15s, background .15s, border-color .15s; }
+  .al-gl:hover { transform:translateY(-2px); background:var(--surface2); }
+  .al-gl.on { background:color-mix(in srgb, var(--c) 8%, var(--surface));
+    border-color:color-mix(in srgb, var(--c) 40%, var(--border)); border-left-color:var(--c); }
+  .al-gl-k { display:flex; align-items:center; gap:6px; font-size:11.5px; font-weight:600; color:var(--text-2); }
+  .al-gl-k .ti { font-size:15px; color:var(--c); }
+  .al-gl-v { font-family:Archivo, Inter, sans-serif; font-size:28px; font-weight:800; line-height:1.1;
+    color:var(--c); font-variant-numeric:tabular-nums; }
+  .al-gl-v small { font-family:Inter, sans-serif; font-size:12px; font-weight:600; color:var(--text-3); margin-left:4px; }
+  .al-gl-s { max-width:100%; font-size:11px; color:var(--text-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .al-gl.quiet .al-gl-v { color:var(--text-3); }
+  .al-gl:focus-visible, .al-tab:focus-visible { outline:2px solid var(--teal-text); outline-offset:2px; }
+  .al-tabs { display:flex; gap:2px; margin-bottom:14px; border-bottom:0.5px solid var(--border-md);
+    overflow-x:auto; scrollbar-width:none; }
+  .al-tabs::-webkit-scrollbar { display:none; }
+  .al-tab { flex:none; position:relative; display:flex; align-items:center; gap:7px; padding:10px 14px;
+    font-family:inherit; font-size:13px; font-weight:600; color:var(--text-3); background:none; border:none;
+    cursor:pointer; transition:color .15s; }
+  .al-tab::after { content:''; position:absolute; left:10px; right:10px; bottom:0; height:2px; border-radius:2px;
+    background:var(--teal-text); transform:scaleX(0); transform-origin:left; transition:transform .25s cubic-bezier(.4,0,.2,1); }
+  .al-tab:hover { color:var(--text-2); }
+  .al-tab:hover::after { transform:scaleX(.4); }
+  .al-tab.on { color:var(--text); }
+  .al-tab.on::after { transform:scaleX(1); }
+  .al-tab-n { font-size:10.5px; font-weight:700; border-radius:5px; padding:1px 6px; background:var(--surface2); color:var(--text-3); }
+  .al-tab-n.bad { background:var(--coral-bg); color:var(--coral-text); }
+  .al-tab-n.stk { background:var(--purple-bg); color:var(--purple-text); }
+  .al-tab-n.today { background:var(--teal-bg); color:var(--teal-text); }
+  .al-tabpane { animation:alTabIn .2s ease; }
+  .al-tabpane > :first-child, .al-tabpane > .al-vgrp:first-child { margin-top:0; }
+  @keyframes alTabIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+  .al-tab-empty { margin:0 0 10px; }
+  @media (max-width: 760px) {
+    .al-glance { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; }
+    .al-gl-v { font-size:24px; }
+    .al-gl:last-child:nth-child(odd) { grid-column:1 / -1; }
+    .al-tab { padding:10px 11px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .al-gl, .al-tab::after { transition:none; }
+    .al-tabpane { animation:none; }
+  }
   /* Parts needed per depot: purple, the stock colour. */
   .al-vgrp.al-pt { margin-top:12px; border-color:color-mix(in srgb, var(--purple-text) 38%, var(--border)); }
   .al-vgrp-ico.pt { color:var(--purple-text); }
@@ -14057,6 +14105,23 @@ function alValToggleGroup(k) {
   alValRun();
 }
 
+// Which tab of the results is open. Remembered per browser: a convenience,
+// not something that needs to follow you to another device.
+let alValTab = null;
+const AL_VAL_TABS = ['fix', 'stock', 'today', 'all'];
+function alValGetTab() {
+  if (alValTab === null) { try { alValTab = localStorage.getItem('zarif_al_tab') || ''; } catch (e) { alValTab = ''; } }
+  return AL_VAL_TABS.includes(alValTab) ? alValTab : 'fix';
+}
+function alValSetTab(k, el) {
+  alValTab = AL_VAL_TABS.includes(k) ? k : 'fix';
+  try { localStorage.setItem('zarif_al_tab', alValTab); } catch (e) {}
+  // A button inside Stock Checks' copy of the results means that copy.
+  if (el && el.closest && el.closest('#stk-av-result') && typeof stkAllocFull === 'function') { stkAllocFull(); return; }
+  if (el && el.closest && el.closest('#al-val-result')) alValHost = null;
+  alValRun();
+}
+
 function alValToggleSec(k) {
   if (alValShutSec.has(k)) alValShutSec.delete(k); else alValShutSec.add(k);
   alValRun();
@@ -15449,10 +15514,6 @@ function alValRun() {
   const bookBad = results.filter(r => r.bookBad)
     .sort((a, b) => String(a.sched).localeCompare(String(b.sched))
       || String(a.jobId).localeCompare(String(b.jobId), undefined, { numeric: true }));
-  const bkBit = bookBad.length
-    ? ` <b class="al-vbanner-un">${bookBad.length.toLocaleString()} booked date${bookBad.length !== 1 ? 's' : ''} in the notes ${bookBad.length !== 1 ? 'don\u2019t' : 'doesn\u2019t'} match Scheduled.</b>` : '';
-  const unBit = (un && un.list.length
-    ? ` <b class="al-vbanner-un">${un.list.length.toLocaleString()} of today\u2019s job${un.list.length !== 1 ? 's' : ''} not attended by ${alUnTime(un.at)}.</b>` : '') + bkBit;
 
   const n = k => results.filter(r => r.verdict === k).length;
   const mismatch = results.filter(r => r.verdict === 'mismatch');
@@ -15834,45 +15895,70 @@ function alValRun() {
     </div>`;
   }).join('')}</div>`;
 
-  out.innerHTML = `
-    ${snapStripHtml('validator', [
-      { key: 'flagged',  label: 'Needs attention', lower: true },
-      { key: 'mismatch', label: 'Mismatched',      lower: true },
-      { key: 'notech',   label: 'No technician',   lower: true },
-      { key: 'rate',     label: 'Flagged rate',    lower: true, pct: true }
-    ])}
-    ${flagged.length ? `<div class="al-vbanner">
-      <i class="ti ti-alert-triangle"></i>
-      <span class="al-vbanner-t">
-        <strong>${flagged.length.toLocaleString()} job${flagged.length !== 1 ? 's need' : ' needs'} attention</strong>
-        <span>${[
-          mismatch.length ? `${mismatch.length.toLocaleString()} ${mismatch.length !== 1 ? 'are' : 'is'} with a technician the zone does not call for` : '',
-          notech.length ? `${notech.length.toLocaleString()} ${notech.length !== 1 ? 'have' : 'has'} nobody allocated` : ''
-        ].filter(Boolean).join(' \u00b7 ')}. Every one is listed below.${unBit}${needStock.length && !stockHosted
-          ? ` ${needStock.length.toLocaleString()} job${needStock.length !== 1 ? 's' : ''} in this file
-             also need${needStock.length !== 1 ? '' : 's'} a stock check.` : ''}</span>
-      </span>
-      <span class="al-vbanner-n">${judged ? Math.round(n('match') / judged * 100) : 0}% of judged rows correct</span>
-    </div>` : needStock.length && !stockHosted ? `<div class="al-vbanner stk">
-      <i class="ti ti-package"></i>
-      <span class="al-vbanner-t">
-        <strong>Allocations agree \u2014 ${needStock.length.toLocaleString()} to check for stock</strong>
-        <span>Every row that could be judged has the technician its zone calls for, but
-          ${needStock.length.toLocaleString()} ${needStock.length !== 1 ? 'trip' : 'trips'} one of
-          your stock rules. Listed below, with the rule it tripped.${unBit}</span>
-      </span>
-      <span class="al-vbanner-n">${results.length.toLocaleString()} rows checked</span>
-    </div>` : `<div class="al-vbanner ok">
-      <i class="ti ti-circle-check"></i>
-      <span class="al-vbanner-t">
-        <strong>${unBit ? 'Allocations agree' : 'Nothing to action'}</strong>
-        <span>Every row that could be judged has the technician its zone calls for.${unBit}</span>
-      </span>
-      <span class="al-vbanner-n">${results.length.toLocaleString()} rows checked</span>
-    </div>`}
+  // ---- The page: five cards, then one tab open at a time --------------------
+  // Everything used to be stacked - nine sections and a long scroll. The cards
+  // answer "what needs doing" on the first screen, and each opens the tab that
+  // holds its detail, so only one list is ever drawn at a time.
+  const unknownL = results.filter(r => r.verdict === 'unknown');
+  const nozoneL = results.filter(r => r.verdict === 'nozone');
+  const unN = un && un.list ? un.list.length : 0;
+  const fixN = flagged.length + bookBad.length + unN + unknownL.length + nozoneL.length;
+  const pGroups = modelCol ? alPartsGroups(results, !!dateCol) : [];
+  const pTotal = pGroups.reduce((t, g) => t + g.n, 0);
+  const todayDepots = dateCol ? alValTodayGroups().length : 0;
+  const busyN = busy ? busy.length : 0;
+  const amRec = (() => { const r = dbGet(AL_UN_KEY); return r && r.date === _today && r.am ? r.am : null; })();
+  const pctOk = judged ? Math.round(n('match') / judged * 100) : 0;
+  const tab = alValGetTab();
+  const fixSub = [
+    mismatch.length ? mismatch.length.toLocaleString() + ' wrong tech' : '',
+    notech.length ? notech.length.toLocaleString() + ' unallocated' : '',
+    bookBad.length ? bookBad.length.toLocaleString() + ' booked date' : '',
+    unN ? unN.toLocaleString() + ' not attended' : '',
+    (unknownL.length + nozoneL.length) ? (unknownL.length + nozoneL.length).toLocaleString() + ' can\u2019t judge' : ''
+  ].filter(Boolean).join(' \u00b7 ') || 'nothing to fix';
+  const CARDS = [
+    { k: 'fix', c: 'coral', ico: 'ti-alert-triangle', label: 'Fix now', v: fixN.toLocaleString(), s: fixSub, quiet: !fixN },
+    { k: 'fix', c: 'amber', ico: 'ti-clock-exclamation', label: 'Not attended',
+      v: un && un.am ? unN.toLocaleString() : '\u2013',
+      s: un ? (un.am ? `of ${un.total} from the ${alUnTime(new Date(un.am.at))} file` : 'no morning file today')
+        : !dateCol ? 'needs a date column'
+        : amRec ? `${Object.keys(amRec.jobs).length} recorded at ${alUnTime(new Date(amRec.at))} \u00b7 compare after 3 PM`
+        : 'load the morning file first',
+      quiet: !unN },
+    { k: 'stock', c: 'purple', ico: 'ti-package', label: 'Stock checks', v: needStock.length.toLocaleString(),
+      s: pTotal ? `${pTotal.toLocaleString()} parts \u00b7 ${pGroups.length} depot${pGroups.length !== 1 ? 's' : ''}` : (stkKindWords(stockKinds) || 'nothing tripped a rule'),
+      quiet: !needStock.length },
+    { k: 'today', c: 'teal', ico: 'ti-phone-call', label: 'Today', v: dateCol ? alValToday.length.toLocaleString() : '\u2013', unit: dateCol ? 'jobs' : '',
+      s: dateCol ? `${todayDepots} depot${todayDepots !== 1 ? 's' : ''}${busyN ? ` \u00b7 ${busyN} busy site${busyN !== 1 ? 's' : ''}` : ''}` : 'no date column picked',
+      quiet: !alValToday.length },
+    { k: 'all', c: 'green', ico: 'ti-circle-check', label: 'Correct', v: pctOk + '%',
+      s: `${n('match').toLocaleString()} of ${results.length.toLocaleString()} jobs`, quiet: false },
+  ];
+  const TABS = [
+    ['fix', 'Fix now', fixN, 'bad'],
+    ['stock', 'Stock & parts', needStock.length, 'stk'],
+    ['today', 'Today', alValToday.length, 'today'],
+    ['all', 'All jobs', results.length, '']
+  ];
+  const nothing = (ico, t) => `<div class="pa-note al-tab-empty"><i class="ti ${ico}"></i> ${t}</div>`;
+  const verdictGroup = ([key, label, icon, note]) => {
+    const list = results.filter(r => r.verdict === key);
+    if (!list.length) return '';
+    const open = alValOpenGroup.has(key);
+    return `<div class="al-vgrp${open ? ' open' : ''}">
+        <button class="al-vgrp-hd" onclick="alValToggleGroup('${key}')" aria-expanded="${open}">
+          <i class="ti ti-chevron-right al-vgrp-chev${open ? ' open' : ''}"></i>
+          <i class="ti ${icon} al-vgrp-ico ${key}"></i>
+          <span class="al-vgrp-l">${label}</span>
+          <span class="al-vgrp-n ${key}">${list.length.toLocaleString()}</span>
+          <span class="al-vgrp-note">${note}</span>
+        </button>
+        ${open ? (key === 'nozone' ? fixZones(list) : key === 'unknown' ? fixTechs(list) : '') + groupRows(list) : ''}
+      </div>`;
+  };
 
-    ${tiles}
-
+  const fixPane = () => `
     ${flagged.length ? (() => {
       // Folded away, the heading still carries the count and the breakdown -
       // what you lose is the list, which is the point, and never the number.
@@ -15887,22 +15973,15 @@ function alValRun() {
           ${mismatch.length ? `<span class="al-vsec-sub">${mismatch.length.toLocaleString()} wrong technician</span>` : ''}
           ${notech.length ? `<span class="al-vsec-sub warn">${notech.length.toLocaleString()} unallocated</span>` : ''}
         </button>
-        <button class="al-dl-quiet" onclick="alValDownload(this)"
-          title="Download all ${results.length.toLocaleString()} rows as a spreadsheet">
-          <i class="ti ti-download"></i> ${results.length.toLocaleString()} rows
-        </button>
       </div>
       ${open ? `<div class="al-vlist">${flagged.map(flagRow).join('')}</div>` : ''}
-    </div>`; })() : `<div class="al-vsec"><div class="al-vsec-hd">
-        <button class="al-dl-quiet" style="margin-left:0;" onclick="alValDownload(this)"
-          title="Download all ${results.length.toLocaleString()} rows as a spreadsheet">
-          <i class="ti ti-download"></i> ${results.length.toLocaleString()} rows
-        </button></div></div>`}
-
+    </div>`; })() : ''}
     ${alUnSection(un)}
-
     ${alBookSection(bookBad)}
+    ${GROUPS.filter(g => g[0] !== 'match').map(verdictGroup).join('')}
+    ${!fixN && !un ? nothing('ti-circle-check', 'Nothing to fix in this file \u2014 every job that could be judged has the technician its zone calls for.') : ''}`;
 
+  const stockPane = () => `
     ${needStock.length && !stockHosted ? (() => {
       const open = !alValShutSec.has('stock');
       return `<div class="al-vsec">
@@ -15917,17 +15996,19 @@ function alValRun() {
       </div>
       ${!open ? '' : stockBody()}
     </div>`; })() : ''}
-
+    ${needStock.length && stockHosted ? nothing('ti-package', `${needStock.length.toLocaleString()} job${needStock.length !== 1 ? 's' : ''} to check for stock \u2014 listed in their own section on this page.`) : ''}
     ${alPartsSection(results, !!modelCol, !!dateCol)}
+    ${!needStock.length && !pTotal ? nothing('ti-package-off', modelCol
+      ? 'No job in this file trips a stock rule.'
+      : 'No job in this file trips a stock rule. Pick the Model column to see the parts each depot needs.') : ''}`;
 
-    ${busy ? alBusySection(busy, results) : ''}
-
+  const todayPane = () => `
     ${dateCol ? (() => {
-      const tOpen = alValOpenGroup.has('today');
+      const tOpen = !alValShutSec.has('todaylist');
       const tg = alValTodayGroups();
-      return `<div class="al-vgrp${tOpen ? ' open' : ''}" style="margin-top:16px;">
+      return `<div class="al-vgrp${tOpen ? ' open' : ''}">
       <div class="al-today-hd">
-        <button class="al-vgrp-toggle" onclick="alValToggleGroup('today')" aria-expanded="${tOpen}">
+        <button class="al-vgrp-toggle" onclick="alValToggleSec('todaylist')" aria-expanded="${tOpen}">
           <i class="ti ti-chevron-right al-vgrp-chev${tOpen ? ' open' : ''}"></i>
           <i class="ti ti-phone-call al-vgrp-ico today"></i>
           <span class="al-vgrp-l">Scheduled today</span>
@@ -15962,25 +16043,35 @@ function alValRun() {
             </section>`;
           }).join('')}</div></div>`
         : `<div class="al-tgrid-wrap"><div class="pa-note" style="margin:0;"><i class="ti ti-calendar-off"></i> Nothing in this file is scheduled for today.</div></div>`)}
-    </div>`; })() : ''}
+    </div>`; })() : nothing('ti-calendar-off', 'Pick the Scheduled date column to see today\u2019s call list.')}
+    ${busy ? alBusySection(busy, results) : ''}`;
 
-    ${GROUPS.map(([key, label, icon, note]) => {
-      const list = results.filter(r => r.verdict === key);
-      if (!list.length) return '';
-      const open = alValOpenGroup.has(key);
-      return `<div class="al-vgrp${open ? ' open' : ''}">
-        <button class="al-vgrp-hd" onclick="alValToggleGroup('${key}')" aria-expanded="${open}">
-          <i class="ti ti-chevron-right al-vgrp-chev${open ? ' open' : ''}"></i>
-          <i class="ti ${icon} al-vgrp-ico ${key}"></i>
-          <span class="al-vgrp-l">${label}</span>
-          <span class="al-vgrp-n ${key}">${list.length.toLocaleString()}</span>
-          <span class="al-vgrp-note">${note}</span>
-        </button>
-        ${open ? (key === 'nozone' ? fixZones(list) : key === 'unknown' ? fixTechs(list) : '') + groupRows(list) : ''}
-      </div>`;
-    }).join('')}
-
+  const allPane = () => `
+    ${snapStripHtml('validator', [
+      { key: 'flagged',  label: 'Needs attention', lower: true },
+      { key: 'mismatch', label: 'Mismatched',      lower: true },
+      { key: 'notech',   label: 'No technician',   lower: true },
+      { key: 'rate',     label: 'Flagged rate',    lower: true, pct: true }
+    ])}
+    ${tiles}
+    <div class="al-vsec"><div class="al-vsec-hd">
+      <button class="al-dl-quiet" style="margin-left:0;" onclick="alValDownload(this)"
+        title="Download all ${results.length.toLocaleString()} rows as a spreadsheet">
+        <i class="ti ti-download"></i> Download all ${results.length.toLocaleString()} rows
+      </button></div></div>
+    ${GROUPS.map(verdictGroup).join('')}
     ${alValTaughtBlock()}`;
+
+  out.innerHTML = `
+    <div class="al-glance">${CARDS.map(c => `<button class="al-gl${c.quiet ? ' quiet' : ''}${c.k === tab && c.label !== 'Not attended' ? ' on' : ''}"
+        style="--c:var(--${c.c}-text)" onclick="alValSetTab('${c.k}', this)">
+        <span class="al-gl-k"><i class="ti ${c.ico}"></i>${c.label}</span>
+        <span class="al-gl-v">${c.v}${c.unit ? `<small>${c.unit}</small>` : ''}</span>
+        <span class="al-gl-s" title="${escAttr(c.s)}">${esc(c.s)}</span>
+      </button>`).join('')}</div>
+    <div class="al-tabs" role="tablist">${TABS.map(([k, l, num, cls]) => `<button class="al-tab${k === tab ? ' on' : ''}"
+        role="tab" aria-selected="${k === tab}" onclick="alValSetTab('${k}', this)">${l}<span class="al-tab-n ${num ? cls : ''}">${num.toLocaleString()}</span></button>`).join('')}</div>
+    <div class="al-tabpane">${tab === 'fix' ? fixPane() : tab === 'stock' ? stockPane() : tab === 'today' ? todayPane() : allPane()}</div>`;
 
   // Kept against this block's id, so its own buttons can find it again after
   // the other page has drawn over the globals.
@@ -31378,6 +31469,11 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.67.0', type: 'feature', date: '9 Dec 2026', title: 'Allocation Validator on one screen', changes: [
+    'The results open with five cards \u2014 <b>Fix now</b>, <b>Not attended</b>, <b>Stock checks</b>, <b>Today</b> and <b>Correct</b> \u2014 so every count is on the first screen',
+    'Below them, one tab at a time instead of nine stacked sections: <b>Fix now</b> (wrong technician, not attended, booked date, can\u2019t judge), <b>Stock & parts</b>, <b>Today</b> (call list and busy sites) and <b>All jobs</b> (history, every verdict, the download and the answers you gave it)',
+    'Click a card to open its tab. The tab you last had open is remembered',
+  ]},
   { ver: '4.66.0', type: 'feature', date: '9 Dec 2026', title: 'Parts needed per depot', changes: [
     'New section in the Allocation Validator, after <b>Stock may be required</b>: every scheduled job counted by depot and model, so you can see how many of each part a depot needs',
     'Each line adds up every date in the file \u2014 4 on the 12th and 3 on the 19th shows as <b>7</b>, with both days beside it. A date already gone is shown in amber',
