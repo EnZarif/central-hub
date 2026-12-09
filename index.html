@@ -3506,6 +3506,30 @@
   .al-bk-dep { min-width:0; font-size:11px; color:var(--text-3); text-align:right;
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   a.al-bk-row:hover .al-bk-dep { color:inherit; }
+  /* Parts needed per depot: purple, the stock colour. */
+  .al-vgrp.al-pt { margin-top:12px; border-color:color-mix(in srgb, var(--purple-text) 38%, var(--border)); }
+  .al-vgrp-ico.pt { color:var(--purple-text); }
+  .al-vgrp-n.pt { background:var(--purple-bg); color:var(--purple-text); }
+  .al-pt-cols, .al-pt-row { display:grid; grid-template-columns:minmax(0,1.3fr) 70px minmax(0,2fr); gap:4px 14px; align-items:center; }
+  .al-pt-cols { padding:7px 14px 7px 16.5px; font-size:9.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+    color:var(--text-3); background:var(--surface); border-bottom:0.5px solid var(--border-md); }
+  .al-pt-cols > span:nth-child(2), .al-pt-n { text-align:center; }
+  .al-pt-row { padding:7px 14px; font-size:12px; color:var(--text-2); border-top:0.5px solid var(--border); transition:background .13s; }
+  .al-pt-row:hover { background:color-mix(in srgb, var(--purple-text) 6%, transparent); }
+  .al-pt-part { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); }
+  .al-pt-n { font-size:13.5px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--purple-text); }
+  .al-pt-days { display:flex; flex-wrap:wrap; gap:5px; }
+  .al-pt-d { display:inline-flex; align-items:baseline; gap:5px; padding:2px 7px; border-radius:5px; white-space:nowrap;
+    font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; color:var(--text-2); background:var(--surface2); }
+  .al-pt-d b { color:var(--text); }
+  .al-pt-d.past { color:var(--amber-text); background:color-mix(in srgb, var(--amber-text) 12%, transparent); cursor:help; }
+  .al-pt-d.past b { color:inherit; }
+  @media (max-width: 760px) {
+    .al-pt-cols { display:none; }
+    .al-pt-row { grid-template-columns:minmax(0,1fr) auto; }
+    .al-pt-part { white-space:normal; }
+    .al-pt-days { grid-column:1 / -1; }
+  }
   @media (max-width: 760px) {
     .al-bk-row { grid-template-columns:64px minmax(0,1fr); }
     .al-bk-dates, .al-bk-dep { grid-column:2; justify-self:start; text-align:left; }
@@ -15894,6 +15918,8 @@ function alValRun() {
       ${!open ? '' : stockBody()}
     </div>`; })() : ''}
 
+    ${alPartsSection(results, !!modelCol, !!dateCol)}
+
     ${busy ? alBusySection(busy, results) : ''}
 
     ${dateCol ? (() => {
@@ -15958,7 +15984,7 @@ function alValRun() {
 
   // Kept against this block's id, so its own buttons can find it again after
   // the other page has drawn over the globals.
-  _alValCtx[out.id] = { out: results, today: alValToday, un, bookBad, name: alValSrcName() };
+  _alValCtx[out.id] = { out: results, today: alValToday, un, bookBad, partsDate: !!dateCol, name: alValSrcName() };
 
   // ...and if Stock Checks is hosting, hand it the list for its own section.
   if (stockHosted) stkDrawStock(needStock.length, stockKinds, stockBody);
@@ -16172,6 +16198,124 @@ function alBookCopy(btn) {
       'text/plain': new Blob([text], { type: 'text/plain' })
     })]).then(done, () => navigator.clipboard.writeText(text).then(done));
   } else navigator.clipboard.writeText(text).then(done);
+}
+
+// ---- Parts needed per depot ----------------------------------------------
+// Every scheduled job takes one of its model, so what a depot needs on its
+// shelf is its jobs counted by model - across every date in the file, with
+// the dates kept beside the total so you can see when each lot is due.
+// The depot is the one holding the job (its technician), since that is
+// where the part has to be, whatever the zone says it should be.
+function alPartsGroups(results, needDate) {
+  const m = new Map();
+  (results || []).forEach(r => {
+    const part = String(r.model || '').trim();
+    if (!part || (needDate && !r.sched)) return;
+    const dep = alValDepotOf(r);
+    const dk = alNormAlloc(dep) || dep.toLowerCase();
+    if (!m.has(dk)) m.set(dk, { depot: dep, unplaced: r.how === 'none' || r.how === 'blank', parts: new Map(), n: 0 });
+    const g = m.get(dk);
+    g.n++;
+    const pk = part.toLowerCase().replace(/\s+/g, ' ');
+    if (!g.parts.has(pk)) g.parts.set(pk, { part, n: 0, days: new Map() });
+    const p = g.parts.get(pk);
+    p.n++;
+    p.days.set(r.sched || '', (p.days.get(r.sched || '') || 0) + 1);
+  });
+  return [...m.values()].map(g => ({
+    depot: g.depot, unplaced: g.unplaced, n: g.n,
+    parts: [...g.parts.values()].map(p => ({
+      part: p.part, n: p.n,
+      days: [...p.days.entries()].sort((a, b) => (a[0] || '9').localeCompare(b[0] || '9'))
+    })).sort((a, b) => b.n - a.n || a.part.localeCompare(b.part))
+  })).sort((a, b) => a.unplaced !== b.unplaced ? (a.unplaced ? 1 : -1) : a.depot.localeCompare(b.depot));
+}
+
+function alPartsDay(d) { return d ? alBookSchedDay(d) : 'No date'; }
+
+function alPartsSection(results, hasModel, hasDate) {
+  if (!hasModel) return '';
+  const groups = alPartsGroups(results, hasDate);
+  if (!groups.length) return '';
+  const total = groups.reduce((t, g) => t + g.n, 0);
+  const models = new Set(groups.flatMap(g => g.parts.map(p => p.part.toLowerCase().replace(/\s+/g, ' ')))).size;
+  const undated = hasDate ? results.filter(r => String(r.model || '').trim() && !r.sched).length : 0;
+  const today = ymd(new Date());
+  const open = !alValShutSec.has('parts');
+  return `<div class="al-vgrp al-pt${open ? ' open' : ''}">
+    <div class="al-today-hd">
+      <button class="al-vgrp-toggle" onclick="alValToggleSec('parts')" aria-expanded="${open}">
+        <i class="ti ti-chevron-right al-vgrp-chev${open ? ' open' : ''}"></i>
+        <i class="ti ti-packages al-vgrp-ico pt"></i>
+        <span class="al-vgrp-l">Parts needed per depot</span>
+        <span class="al-vgrp-n pt">${total.toLocaleString()}</span>
+      </button>
+      <span class="al-today-btns">
+        <button class="generate-btn al-val-dl" onclick="alPartsCopy(this)">
+          <i class="ti ti-copy" style="font-size:15px;"></i> Copy all
+        </button>
+      </span>
+    </div>
+    <div class="al-un-note">${total.toLocaleString()} part${total !== 1 ? 's' : ''} across ${groups.length} depot${groups.length !== 1 ? 's' : ''} and
+      ${models} model${models !== 1 ? 's' : ''} \u2014 one per scheduled job, added up across every date in the file${undated
+      ? ` \u00b7 ${undated} job${undated !== 1 ? 's' : ''} with no scheduled date left out` : ''}</div>
+    ${open ? `<div class="al-un-wrap"><div class="al-un-list al-pt-list">
+      <div class="al-pt-cols"><span>Part</span><span>Needed</span><span>Scheduled</span></div>
+      ${groups.map((g, gi) => {
+        const cls = g.unplaced ? ' none' : (alOwner(g.depot).key === 'partner' ? ' partner' : '');
+        return `<div class="al-un-grp${cls}">
+          <div class="al-un-ghd">
+            <span class="al-un-gn">${esc(g.depot)}</span>
+            <span class="al-un-gc" title="${g.n} part${g.n !== 1 ? 's' : ''} in all">${g.n.toLocaleString()}</span>
+            <button class="al-tcopy" onclick="alPartsCopy(this, ${gi})"
+              title="Copy what ${escAttr(g.depot)} needs" aria-label="Copy the parts for ${escAttr(g.depot)}"><i class="ti ti-copy"></i></button>
+          </div>
+          ${g.parts.map(p => `<div class="al-pt-row">
+            <span class="al-pt-part" title="${escAttr(p.part)}">${esc(p.part)}</span>
+            <span class="al-pt-n">${p.n.toLocaleString()}</span>
+            <span class="al-pt-days">${p.days.map(([d, n]) => {
+              const past = d && d < today;
+              return `<span class="al-pt-d${past ? ' past' : ''}"${past ? ' title="This date has passed and the job is still open"' : ''}>${esc(alPartsDay(d))}<b>\u00d7${n}</b></span>`;
+            }).join('')}</span>
+          </div>`).join('')}
+        </div>`;
+      }).join('')}
+    </div></div>` : ''}
+  </div>`;
+}
+
+function alRichCopy(html, text, done) {
+  if (window.ClipboardItem) {
+    navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob([html], { type: 'text/html' }),
+      'text/plain': new Blob([text], { type: 'text/plain' })
+    })]).then(done, () => navigator.clipboard.writeText(text).then(done));
+  } else navigator.clipboard.writeText(text).then(done);
+}
+
+function alPartsCopy(btn, i) {
+  const ctx = alValCtxOf(btn);
+  const all = alPartsGroups(ctx.out || [], ctx.partsDate !== false);
+  const groups = i == null ? all : [all[i]].filter(Boolean);
+  if (!groups.length) return;
+  const days = p => p.days.map(([d, n]) => alPartsDay(d) + ' \u00d7' + n).join(', ');
+  const text = groups.map(g => `${g.depot} \u2014 parts needed (${g.n})\n`
+    + g.parts.map(p => `${p.n} \u00d7 ${p.part}  (${days(p)})`).join('\n')).join('\n\n') + '\n';
+  const html = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.7">${groups.map(g =>
+    `<p><b>${esc(g.depot)}</b> \u2014 parts needed (${g.n})<br>${g.parts.map(p =>
+      `<b>${p.n} \u00d7</b> ${esc(p.part)} <span style="color:#777">(${esc(days(p))})</span>`).join('<br>')}</p>`).join('')}</div>`;
+  alRichCopy(html, text, () => {
+    if (i == null) {
+      const o = btn.innerHTML;
+      btn.innerHTML = '<i class="ti ti-check" style="font-size:15px;"></i> Copied';
+      setTimeout(() => { btn.innerHTML = o; }, 2000);
+    } else {
+      btn.classList.add('done');
+      btn.innerHTML = '<i class="ti ti-check"></i>';
+      setTimeout(() => { btn.classList.remove('done'); btn.innerHTML = '<i class="ti ti-copy"></i>'; }, 1800);
+    }
+    showToast(`<i class="ti ti-check"></i> ${i == null ? 'Parts list' : esc(groups[0].depot) + ' parts'} copied`, 2400);
+  });
 }
 
 function alUnCopyTitle() {
@@ -31234,6 +31378,11 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.66.0', type: 'feature', date: '9 Dec 2026', title: 'Parts needed per depot', changes: [
+    'New section in the Allocation Validator, after <b>Stock may be required</b>: every scheduled job counted by depot and model, so you can see how many of each part a depot needs',
+    'Each line adds up every date in the file \u2014 4 on the 12th and 3 on the 19th shows as <b>7</b>, with both days beside it. A date already gone is shown in amber',
+    'The depot is the one the job is with. <b>Copy all</b>, or copy one depot from its own button',
+  ]},
   { ver: '4.65.1', type: 'patch', date: '9 Dec 2026', title: 'QC Check: a 422 TID is a MID', changes: [
     'When <b>TID on receipt</b> starts with <b>422</b> it is the merchant’s MID, not a TID — QC Check now holds it against <b>MID on file</b> in the same note instead of the Sublocation',
     'A match goes into <b>Match</b>, tagged <b>MID on file</b>; a difference goes into <b>Doesn’t match</b> with the digits marked. With no MID on file it is listed under <b>No TID on receipt</b>, saying why',
