@@ -14623,6 +14623,10 @@ const QC_FILE = /TID\s*on\s*file/i;
 // With no TID on the receipt, the MID is the next thing that ties it to the
 // site - checked against the job's Customer Location ID, which holds it.
 const QC_RMID = /MID\s*on\s*receipt/i;
+// A "TID" starting 422 is a merchant ID - the desk copied the MID off the
+// receipt into the TID line - so it is held against MID on file instead.
+const QC_FMID = /MID\s*on\s*file/i;
+const QC_MID_LIKE = /^422/;
 const QC_NEXT = /(?:TID|MID)\s*on\s*(?:receipt|file)|Address\s*on\s*(?:receipt|file)|Trading\s*name\s*on\s*(?:receipt|file)|qc\s*check/i;
 
 // Only notes written in the template are checked. "TID on Receipt" alone could
@@ -14831,6 +14835,17 @@ function qcRun() {
     const row = { job: get(r, 'job'), loc: get(r, 'loc'), tech: get(r, 'tech'), by: get(r, 'by'),
       sub: get(r, 'sub'), tid: rc.tid, raw: rc.raw, file: fl.tid,
       basis: 'TID', want: get(r, 'sub'), got: rc.tid };
+    if (row.tid && QC_MID_LIKE.test(qcKey(row.tid))) {
+      const fmid = qcField(note, QC_FMID).tid;
+      if (fmid) {
+        Object.assign(row, { basis: 'MIDF', want: fmid });
+        (qcSame(fmid, row.got) ? out.ok : out.bad).push(row);
+      } else {
+        row.noMid = 'Receipt TID starts with 422, so it is a MID — but there is no MID on file to check it against';
+        out.blank.push(row);
+      }
+      return;
+    }
     if (row.tid) {
       (qcSame(row.want, row.got) ? out.ok : out.bad).push(row);
       return;
@@ -14907,21 +14922,24 @@ function qcRender() {
   ].filter(Boolean).join('');
 
   const card = (r, i, kind) => {
-    const mid = r.basis === 'MID';
+    const mid = r.basis === 'MID', midf = r.basis === 'MIDF';
     const d = kind === 'bad' ? qcDiffFva(r.want, r.got) : { a: esc(r.sub), b: '' };
     const rcpt = kind === 'bad' ? d.b
       : (r.raw ? `<span class="qc-raw" title="What the note has after TID on Receipt">\u201c${esc(r.raw)}\u201d</span>` : '<span class="qc-raw">blank</span>');
-    const why = kind === 'bad' ? qcWhy(r.want, r.got, r.basis) : (r.raw ? 'No TID in what was written' : 'TID left blank in the note');
+    const why = kind === 'bad' ? qcWhy(r.want, r.got, midf ? 'TID' : r.basis)
+      : r.noMid && QC_MID_LIKE.test(qcKey(r.tid)) ? 'No MID on file'
+      : (r.raw ? 'No TID in what was written' : 'TID left blank in the note');
     return `<div class="qc-card ${kind}" style="animation-delay:${Math.min(i, 14) * 28}ms">
       ${link(r)}
       <div class="qc-main">
         <div class="qc-head"><b class="qc-job">${esc(r.job || '\u2014')}</b><span class="qc-loc" title="${escAttr(r.loc)}">${esc(r.loc)}</span>
           <span class="qc-why">${esc(why)}</span></div>
         <div class="qc-cmp">
-          <span class="qc-lbl">${mid ? 'Customer Location ID' : 'Sublocation'}</span><code class="qc-v">${d.a || '<span class="qc-raw">none</span>'}</code>
+          <span class="qc-lbl">${mid ? 'Customer Location ID' : midf ? 'MID on file' : 'Sublocation'}</span><code class="qc-v">${d.a || '<span class="qc-raw">none</span>'}</code>
           <span class="qc-lbl">${mid ? 'MID on receipt' : 'TID on receipt'}</span><code class="qc-v ${kind}">${rcpt}</code>
         </div>
         ${mid ? `<div class="qc-note"><i class="ti ti-info-circle"></i>No TID on the receipt, so its MID was checked instead</div>` : ''}
+        ${midf ? `<div class="qc-note"><i class="ti ti-info-circle"></i>TID on receipt starts with 422 — that is a MID, so it was checked against MID on file</div>` : ''}
         ${r.where ? `<div class="qc-note"><i class="ti ti-info-circle"></i>TID on Receipt was empty — this was found in ${esc(r.where)}</div>` : ''}
         ${r.noMid ? `<div class="qc-note"><i class="ti ti-info-circle"></i>${esc(r.noMid)}</div>` : ''}
         ${meta(r) ? `<div class="qc-meta">${meta(r)}</div>` : ''}
@@ -14946,7 +14964,8 @@ function qcRender() {
   const okRows = o.ok.map(r => `<div class="qc-okrow">
       <span class="qc-okj">${r.job ? `<a href="${escAttr(buildHelpdeskUrl(r.job))}" target="_blank" rel="noopener">${esc(r.job)}</a>` : '\u2014'}</span>
       <span class="qc-okl" title="${escAttr(r.loc)}">${esc(r.loc)}</span>
-      <code>${r.basis === 'MID' ? '<span class="qc-mid" title="No TID on the receipt - its MID matched the Customer Location ID">MID</span>' : ''}${r.where
+      <code>${r.basis === 'MID' ? '<span class="qc-mid" title="No TID on the receipt - its MID matched the Customer Location ID">MID</span>' : ''}${r.basis === 'MIDF'
+        ? '<span class="qc-mid" title="TID on receipt starts with 422 - it is a MID, and it matched MID on file">MID on file</span>' : ''}${r.where
         ? `<span class="qc-mid" title="TID on Receipt was empty - the TID was found in ${escAttr(r.where)}">${esc(r.whereTag)}</span>` : ''}${qcHasFva(r.want) !== qcHasFva(r.got)
         ? `<span class="qc-mid" title="Matched once the FVA prefix was set aside: ${escAttr(r.want)} against ${escAttr(r.got)}">FVA</span>` : ''}${esc(r.got)}</code></div>`).join('');
   const okSec = o.ok.length ? `<div class="al-vsec">
@@ -31215,6 +31234,10 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.65.1', type: 'patch', date: '9 Dec 2026', title: 'QC Check: a 422 TID is a MID', changes: [
+    'When <b>TID on receipt</b> starts with <b>422</b> it is the merchant’s MID, not a TID — QC Check now holds it against <b>MID on file</b> in the same note instead of the Sublocation',
+    'A match goes into <b>Match</b>, tagged <b>MID on file</b>; a difference goes into <b>Doesn’t match</b> with the digits marked. With no MID on file it is listed under <b>No TID on receipt</b>, saying why',
+  ]},
   { ver: '4.65.0', type: 'feature', date: '4 Dec 2026', title: 'Booked date checked against Scheduled', changes: [
     'New optional column in the Allocation Validator: <b>Last updated notes</b>. Picked automatically when the file has it',
     'A note that says <b>Booked for: 07/12</b> (also 7/12, 07/12/2026, \u201cRebooked to the 7/12/2026\u201d, \u201cbook in for 2026-12-07\u201d) is held against the <b>Scheduled</b> column, and every job where the two differ is listed under <b>Booked date doesn\u2019t match</b>, showing both days',
