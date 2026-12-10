@@ -29406,6 +29406,12 @@ function kpiOpsOpenOutlook(i, ev) {
   a.remove();
 
   kpiOpsMarkSent(b.name);
+  // Sending it through Outlook is as much "done with this one" as copying it,
+  // so the preview offers the next operator either way.
+  const ov = document.getElementById('kpi-ops-modal-overlay');
+  const nextBtn = document.getElementById('kpi-ops-modal-next-btn');
+  if (ov && ov.classList.contains('active') && nextBtn && i === kpiOpsCurrentIdx
+      && i < _kpiOpsOperatorList().length - 1) nextBtn.style.display = '';
   showToast('<i class="ti ti-clipboard-check"></i>Outlook opened \u2014 the table is on your clipboard, press Ctrl+V then send');
 }
 
@@ -31469,6 +31475,9 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.67.1', type: 'patch', date: '10 Dec 2026', title: 'KPI email: Next after Open in Outlook', changes: [
+    'In the KPI report email preview, <b>Open in Outlook</b> now brings up the <b>Next</b> button too — before, it only appeared after <b>Copy email</b>, so sending through Outlook left you with no way on to the next operator',
+  ]},
   { ver: '4.67.0', type: 'feature', date: '9 Dec 2026', title: 'Allocation Validator on one screen', changes: [
     'The results open with five cards \u2014 <b>Fix now</b>, <b>Not attended</b>, <b>Stock checks</b>, <b>Today</b> and <b>Correct</b> \u2014 so every count is on the first screen',
     'Below them, one tab at a time instead of nine stacked sections: <b>Fix now</b> (wrong technician, not attended, booked date, can\u2019t judge), <b>Stock & parts</b>, <b>Today</b> (call list and busy sites) and <b>All jobs</b> (history, every verdict, the download and the answers you gave it)',
