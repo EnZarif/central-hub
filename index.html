@@ -14924,6 +14924,9 @@ function qcRun() {
     const row = { job: get(r, 'job'), loc: get(r, 'loc'), tech: get(r, 'tech'), by: get(r, 'by'),
       sub: get(r, 'sub'), tid: rc.tid, raw: rc.raw, file: fl.tid,
       basis: 'TID', want: get(r, 'sub'), got: rc.tid };
+    // A TID of nothing but zeros is the desk writing "not on the receipt" - it
+    // is no TID at all, so the receipt's MID is held against MID on file.
+    if (row.tid && /^0+$/.test(qcKey(row.tid))) Object.assign(row, { tid: '', got: '', zero: true });
     if (row.tid && QC_MID_LIKE.test(qcKey(row.tid))) {
       const fmid = qcField(note, QC_FMID).tid;
       if (fmid) {
@@ -14950,13 +14953,21 @@ function qcRun() {
     // the desk writes "not printed", so it counts as blank, not as a MID.
     const mid = qcField(note, QC_RMID).tid;
     const midOk = mid && !/^0+$/.test(qcKey(mid));
+    const fmidZ = row.zero ? qcField(note, QC_FMID).tid : '';
+    if (midOk && fmidZ) {
+      Object.assign(row, { basis: 'MIDR', want: fmidZ, got: mid });
+      (qcSame(fmidZ, mid) ? out.ok : out.bad).push(row);
+      return;
+    }
     const clid = get(r, 'clid');
     if (midOk && clid) {
       Object.assign(row, { basis: 'MID', want: clid, got: mid });
       (qcSame(clid, mid) ? out.ok : out.bad).push(row);
       return;
     }
-    row.noMid = !midOk ? 'No MID on the receipt either'
+    row.noMid = row.zero && !midOk ? 'TID on receipt is 0 and so is the MID on receipt - nothing to check'
+      : !midOk ? 'No MID on the receipt either'
+      : row.zero ? 'TID on receipt is 0 and the receipt has a MID, but there is no MID on file or Customer Location ID to check it against'
       : !qcCols.clid ? 'Has a MID, but there is no Customer Location ID column to check it against'
       : 'Has a MID, but the job has no Customer Location ID';
     out.blank.push(row);
@@ -15011,12 +15022,13 @@ function qcRender() {
   ].filter(Boolean).join('');
 
   const card = (r, i, kind) => {
-    const mid = r.basis === 'MID', midf = r.basis === 'MIDF';
+    const midr = r.basis === 'MIDR', mid = r.basis === 'MID' || midr, midf = r.basis === 'MIDF' || midr;
     const d = kind === 'bad' ? qcDiffFva(r.want, r.got) : { a: esc(r.sub), b: '' };
     const rcpt = kind === 'bad' ? d.b
       : (r.raw ? `<span class="qc-raw" title="What the note has after TID on Receipt">\u201c${esc(r.raw)}\u201d</span>` : '<span class="qc-raw">blank</span>');
-    const why = kind === 'bad' ? qcWhy(r.want, r.got, midf ? 'TID' : r.basis)
+    const why = kind === 'bad' ? qcWhy(r.want, r.got, midr ? 'MID' : midf ? 'TID' : r.basis)
       : r.noMid && QC_MID_LIKE.test(qcKey(r.tid)) ? 'No MID on file'
+      : r.zero ? 'TID on receipt is 0'
       : (r.raw ? 'No TID in what was written' : 'TID left blank in the note');
     return `<div class="qc-card ${kind}" style="animation-delay:${Math.min(i, 14) * 28}ms">
       ${link(r)}
@@ -15024,11 +15036,12 @@ function qcRender() {
         <div class="qc-head"><b class="qc-job">${esc(r.job || '\u2014')}</b><span class="qc-loc" title="${escAttr(r.loc)}">${esc(r.loc)}</span>
           <span class="qc-why">${esc(why)}</span></div>
         <div class="qc-cmp">
-          <span class="qc-lbl">${mid ? 'Customer Location ID' : midf ? 'MID on file' : 'Sublocation'}</span><code class="qc-v">${d.a || '<span class="qc-raw">none</span>'}</code>
+          <span class="qc-lbl">${midr ? 'MID on file' : mid ? 'Customer Location ID' : midf ? 'MID on file' : 'Sublocation'}</span><code class="qc-v">${d.a || '<span class="qc-raw">none</span>'}</code>
           <span class="qc-lbl">${mid ? 'MID on receipt' : 'TID on receipt'}</span><code class="qc-v ${kind}">${rcpt}</code>
         </div>
-        ${mid ? `<div class="qc-note"><i class="ti ti-info-circle"></i>No TID on the receipt, so its MID was checked instead</div>` : ''}
-        ${midf ? `<div class="qc-note"><i class="ti ti-info-circle"></i>TID on receipt starts with 422 — that is a MID, so it was checked against MID on file</div>` : ''}
+        ${midr ? `<div class="qc-note"><i class="ti ti-info-circle"></i>TID on receipt is 0, so the MID on receipt was checked against MID on file</div>` : ''}
+        ${mid && !midr ? `<div class="qc-note"><i class="ti ti-info-circle"></i>No TID on the receipt, so its MID was checked instead</div>` : ''}
+        ${midf && !midr ? `<div class="qc-note"><i class="ti ti-info-circle"></i>TID on receipt starts with 422 — that is a MID, so it was checked against MID on file</div>` : ''}
         ${r.where ? `<div class="qc-note"><i class="ti ti-info-circle"></i>TID on Receipt was empty — this was found in ${esc(r.where)}</div>` : ''}
         ${r.noMid ? `<div class="qc-note"><i class="ti ti-info-circle"></i>${esc(r.noMid)}</div>` : ''}
         ${meta(r) ? `<div class="qc-meta">${meta(r)}</div>` : ''}
@@ -15054,7 +15067,8 @@ function qcRender() {
       <span class="qc-okj">${r.job ? `<a href="${escAttr(buildHelpdeskUrl(r.job))}" target="_blank" rel="noopener">${esc(r.job)}</a>` : '\u2014'}</span>
       <span class="qc-okl" title="${escAttr(r.loc)}">${esc(r.loc)}</span>
       <code>${r.basis === 'MID' ? '<span class="qc-mid" title="No TID on the receipt - its MID matched the Customer Location ID">MID</span>' : ''}${r.basis === 'MIDF'
-        ? '<span class="qc-mid" title="TID on receipt starts with 422 - it is a MID, and it matched MID on file">MID on file</span>' : ''}${r.where
+        ? '<span class="qc-mid" title="TID on receipt starts with 422 - it is a MID, and it matched MID on file">MID on file</span>' : ''}${r.basis === 'MIDR'
+        ? '<span class="qc-mid" title="TID on receipt is 0 - the MID on receipt matched MID on file">TID 0 \u00b7 MID</span>' : ''}${r.where
         ? `<span class="qc-mid" title="TID on Receipt was empty - the TID was found in ${escAttr(r.where)}">${esc(r.whereTag)}</span>` : ''}${qcHasFva(r.want) !== qcHasFva(r.got)
         ? `<span class="qc-mid" title="Matched once the FVA prefix was set aside: ${escAttr(r.want)} against ${escAttr(r.got)}">FVA</span>` : ''}${esc(r.got)}</code></div>`).join('');
   const okSec = o.ok.length ? `<div class="al-vsec">
@@ -31475,6 +31489,10 @@ function renderWishlist() {
 
 // ===== CHANGELOG =====
 const CHANGELOG = [
+  { ver: '4.68.0', type: 'feature', date: '11 Dec 2026', title: 'QC check: TID of 0', changes: [
+    'When <b>TID on Receipt</b> is 0, it is no longer held against the Sublocation (which always failed). The <b>MID on receipt</b> is checked against <b>MID on file</b> instead',
+    'If the MID on receipt is 0 as well, the job goes under <b>No TID on receipt</b> with the reason, not under Don\u2019t match',
+  ]},
   { ver: '4.67.1', type: 'patch', date: '10 Dec 2026', title: 'KPI email: Next after Open in Outlook', changes: [
     'In the KPI report email preview, <b>Open in Outlook</b> now brings up the <b>Next</b> button too — before, it only appeared after <b>Copy email</b>, so sending through Outlook left you with no way on to the next operator',
   ]},
